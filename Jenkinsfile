@@ -1,9 +1,9 @@
-// Starter pipeline for the DevOps Practice Lab.
-// Exercise 05 asks you to extend it step by step; the finished version is in
-// exercises/solutions/Jenkinsfile.final
 pipeline {
     agent any
 
+    parameters {
+        string(name: 'ROLLBACK_TO', defaultValue: '', description: 'Build number to redeploy. Leave empty for a normal build.')
+    }
 
     options {
         timestamps()
@@ -12,8 +12,8 @@ pipeline {
     }
 
     environment {
-        IMAGE = "inventory-api"
-        TAG   = "${env.BUILD_NUMBER}"
+        IMAGE = 'inventory-api'
+        TAG   = "${params.ROLLBACK_TO ?: env.BUILD_NUMBER}"
     }
 
     stages {
@@ -25,12 +25,8 @@ pipeline {
         }
 
         stage('Test') {
-            agent {
-                docker {
-                    image 'python:3.12-slim'
-                    reuseNode true
-                }
-            }
+            when { expression { !params.ROLLBACK_TO } }
+            agent { docker { image 'python:3.12-slim'; reuseNode true } }
             steps {
                 dir('app') {
                     sh '''
@@ -42,48 +38,46 @@ pipeline {
                     '''
                 }
             }
-            post {
-                always { junit 'app/test-results.xml' }
-            }
+            post { always { junit 'app/test-results.xml' } }
         }
 
         stage('Build image') {
+            when { expression { !params.ROLLBACK_TO } }
             steps {
                 sh 'docker build --build-arg APP_VERSION=$TAG -t $IMAGE:$TAG -t $IMAGE:latest app/'
             }
         }
 
         stage('Deploy') {
-    // Single-branch jobs have no BRANCH_NAME; multibranch jobs do.
-			when { expression { env.BRANCH_NAME == null || env.BRANCH_NAME == 'main' } }
-			steps {
-				sh '''
-					docker image inspect $IMAGE:$TAG > /dev/null
-					docker rm -f $IMAGE || true
-					docker run -d --name $IMAGE --restart unless-stopped -p 8000:8000 $IMAGE:$TAG
-				'''
-			}
-		}
+            when { expression { env.BRANCH_NAME == null || env.BRANCH_NAME == 'main' } }
+            steps {
+                sh '''
+                    docker image inspect $IMAGE:$TAG > /dev/null
+                    docker rm -f $IMAGE || true
+                    docker run -d --name $IMAGE --restart unless-stopped -p 8000:8000 $IMAGE:$TAG
+                '''
+            }
+        }
 
-		stage('Smoke test') {
-			when { expression { env.BRANCH_NAME == null || env.BRANCH_NAME == 'main' } }
-			steps {
-				sh '''
-					for i in $(seq 1 15); do
-					  if curl -fs http://docker:8000/health | grep -q '"status": *"ok"'; then
-						echo "Smoke test passed"; curl -s http://docker:8000/health; exit 0
-					  fi
-					  sleep 2
-					done
-					echo "Smoke test FAILED"; docker logs $IMAGE || true; exit 1
-				'''
-			}
-		}	
+        stage('Smoke test') {
+            when { expression { env.BRANCH_NAME == null || env.BRANCH_NAME == 'main' } }
+            steps {
+                sh '''
+                    for i in $(seq 1 15); do
+                      if curl -fs http://docker:8000/health | grep -q '"status": *"ok"'; then
+                        echo "Smoke test passed"; curl -s http://docker:8000/health; exit 0
+                      fi
+                      sleep 2
+                    done
+                    echo "Smoke test FAILED"; docker logs $IMAGE || true; exit 1
+                '''
+            }
+        }
     }
 
     post {
-        success { echo "Build ${env.BUILD_NUMBER} OK - image ${env.IMAGE}:${env.TAG}" }
-        failure { echo 'Build failed - open the stage logs to see why.' }
+        success { echo "Deployed ${env.IMAGE}:${env.TAG} -> http://localhost:8000/health" }
+        failure { echo 'Pipeline failed. Check the stage logs.' }
         always  { cleanWs() }
     }
 }
