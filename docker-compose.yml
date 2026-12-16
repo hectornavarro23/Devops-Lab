@@ -1,0 +1,55 @@
+# DevOps Practice Lab
+# Start:  docker compose up -d --build
+# Stop:   docker compose down        (keeps data)
+# Reset:  docker compose down -v     (deletes Jenkins data and starts fresh)
+
+services:
+  # Docker-in-Docker: a private Docker engine that Jenkins uses to build and run containers.
+  # This follows the setup in the official Jenkins docs and keeps your own Docker untouched.
+  docker:
+    image: docker:27-dind
+    container_name: lab-dind
+    privileged: true
+    environment:
+      DOCKER_TLS_CERTDIR: /certs
+    volumes:
+      - docker-certs:/certs/client
+      - jenkins-home:/var/jenkins_home
+    ports:
+      - "8000:8000"   # the sample app is "deployed" here -> http://localhost:8000
+    networks: [lab]
+
+  jenkins:
+    build: ./jenkins
+    container_name: lab-jenkins
+    depends_on: [docker]
+    environment:
+      DOCKER_HOST: tcp://docker:2376
+      DOCKER_CERT_PATH: /certs/client
+      DOCKER_TLS_VERIFY: "1"
+      JENKINS_ADMIN_ID: admin
+      JENKINS_ADMIN_PASSWORD: ${JENKINS_ADMIN_PASSWORD:-admin123}
+      CASC_JENKINS_CONFIG: /usr/share/jenkins/casc.yaml
+      JAVA_OPTS: -Djenkins.install.runSetupWizard=false
+    volumes:
+      - jenkins-home:/var/jenkins_home
+      - docker-certs:/certs/client:ro
+    ports:
+      - "8080:8080"   # Jenkins UI -> http://localhost:8080
+    networks: [lab]
+
+  # An Ubuntu server you practice Linux on, and later deploy to over SSH from Jenkins.
+  linux-box:
+    build: ./linux-box
+    container_name: lab-linux
+    hostname: linux-box
+    ports:
+      - "2222:22"     # ssh -p 2222 student@localhost   (password: student)
+    networks: [lab]
+
+networks:
+  lab:
+
+volumes:
+  jenkins-home:
+  docker-certs:

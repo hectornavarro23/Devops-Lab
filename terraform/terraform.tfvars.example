@@ -1,0 +1,5 @@
+# Copy to terraform.tfvars (git-ignored) and fill in.
+my_ip_cidr      = "203.0.113.10/32"
+github_repo_url = "https://github.com/<your-user>/devops-lab.git"
+# region        = "us-east-1"
+# instance_type = "t3.micro"
