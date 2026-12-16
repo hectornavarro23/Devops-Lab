@@ -4,6 +4,7 @@
 pipeline {
     agent any
 
+
     options {
         timestamps()
         buildDiscarder(logRotator(numToKeepStr: '10'))
@@ -52,7 +53,32 @@ pipeline {
             }
         }
 
-        // TODO (exercise 05): add "Deploy" and "Smoke test" stages here.
+        stage('Deploy') {
+    // Single-branch jobs have no BRANCH_NAME; multibranch jobs do.
+			when { expression { env.BRANCH_NAME == null || env.BRANCH_NAME == 'main' } }
+			steps {
+				sh '''
+					docker image inspect $IMAGE:$TAG > /dev/null
+					docker rm -f $IMAGE || true
+					docker run -d --name $IMAGE --restart unless-stopped -p 8000:8000 $IMAGE:$TAG
+				'''
+			}
+		}
+
+		stage('Smoke test') {
+			when { expression { env.BRANCH_NAME == null || env.BRANCH_NAME == 'main' } }
+			steps {
+				sh '''
+					for i in $(seq 1 15); do
+					  if curl -fs http://docker:8000/health | grep -q '"status": *"ok"'; then
+						echo "Smoke test passed"; curl -s http://docker:8000/health; exit 0
+					  fi
+					  sleep 2
+					done
+					echo "Smoke test FAILED"; docker logs $IMAGE || true; exit 1
+				'''
+			}
+		}	
     }
 
     post {

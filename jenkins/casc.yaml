@@ -1,5 +1,5 @@
 jenkins:
-  systemMessage: "DevOps Practice Lab - configured with Jenkins Configuration as Code (JCasC)"
+  systemMessage: "DevOps Practice Lab - Message Changed - configured with Jenkins Configuration as Code (JCasC)"
   numExecutors: 2
   securityRealm:
     local:
