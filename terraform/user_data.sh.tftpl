@@ -1,7 +1,0 @@
-#!/bin/bash
-set -eux
-dnf install -y docker git
-systemctl enable --now docker
-git clone ${repo_url} /opt/devops-lab
-docker build -t inventory-api /opt/devops-lab/app
-docker run -d --name inventory-api --restart always -p 80:8000 inventory-api
