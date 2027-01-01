@@ -1,94 +1,120 @@
-# 06 · AWS (8–10 h)
+# 06 · AWS with Terraform, part 1: foundations (7–9 h)
+
+> **How this module works:** you do not click or type `aws` commands to build things. Every AWS resource in exercises 06 and 07 is written in **Terraform**, planned, applied, checked, and destroyed. You learn each AWS service *and* Infrastructure as Code at the same time, which is how real teams work and a strong CV line: "I built and tore down my AWS environment with Terraform."
+>
+> You write your code in `terraform/<stack>/` (see [terraform/README.md](../terraform/README.md)). Reference solutions are in `exercises/solutions/terraform/`. Try for 15–20 minutes before you look.
 
 > ## ⚠️ Read this before you touch AWS
-> - AWS charges real money. **Every task ends with a cleanup step. Do it the same day.**
+> - AWS charges real money. **Every task ends with `terraform destroy`. Do it the same day.**
 > - **Free Tier changed on 15 July 2025.** Accounts opened after that date get the *Free plan*: up to US$200 in credits (US$100 at sign-up plus up to US$100 for completing starter activities), valid for up to 6 months. Some paid services cannot be used on the Free plan at all. Older accounts keep the legacy 12-month Free Tier (750 h/month of t2.micro or t3.micro, 5 GB S3, etc.). Check yours at **Billing → Free Tier** and read the current rules at https://aws.amazon.com/free/.
-> - Things that cost money even when "idle": **NAT Gateways, Elastic IPs not attached to a running instance, Load Balancers, EKS clusters, and public IPv4 addresses** (about US$0.005/h each). This lab avoids them; if you add them, delete them right away.
-> - Never commit AWS keys to Git. If you do by accident, **deactivate the key in IAM immediately**. Bots scan GitHub within minutes.
+> - Things that cost money even when "idle": **NAT Gateways, Elastic IPs not attached to a running instance, Load Balancers, EKS clusters, and public IPv4 addresses** (about US$0.005/h each). This lab avoids them; if you add them, destroy them right away.
+> - Never commit AWS keys, `terraform.tfvars` or `*.tfstate` to Git (the `.gitignore` already blocks them). If a key leaks, **deactivate it in IAM immediately**. Bots scan GitHub within minutes.
 > - Use one region for everything (e.g. `us-east-1`) so nothing is forgotten in another region.
 
-### 6.0 Account safety first (do not skip)
+### 6.0 Account safety and tools (the only manual part)
+Terraform needs credentials before it can build anything, so these steps are done by hand once.
 1. Turn on **MFA for the root user**. After this, stop using root.
-2. **Billing → Budgets → Create budget → "Zero spend budget"** (emails you as soon as you spend 1 cent) and a monthly budget of US$5.
-3. IAM → create a user `lab-admin` with **AdministratorAccess**, console access + MFA. Use it from now on.
-4. Create an **access key** for `lab-admin` (CLI use). Install the [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) and run `aws configure`.
-5. Check: `aws sts get-caller-identity` shows `lab-admin`, not root.
+2. IAM → create a user `lab-admin` with **AdministratorAccess**, console access + MFA. Use it from now on.
+3. Create an **access key** for `lab-admin`. Install the [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) and run `aws configure` (region `us-east-1`).
+4. Install **Terraform** 1.11 or newer: https://developer.hashicorp.com/terraform/install (on WSL Ubuntu use the Linux apt instructions).
+5. Check: `aws sts get-caller-identity` shows `lab-admin`, not root, and `terraform version` works.
 
-*Better practice (stretch):* use IAM Identity Center and `aws configure sso` instead of long-lived access keys.
+*Better practice (stretch):* use IAM Identity Center and `aws configure sso` instead of long-lived access keys. Terraform picks up the SSO profile with `export AWS_PROFILE=<name>`.
 
-### 6.1 S3: static website
-**Goal:** Host a page on S3 from the CLI.
-1. Create a bucket with a globally unique name, e.g. `<yourname>-devops-lab-site`.
-2. Upload an `index.html`, enable static website hosting, and allow public read on that bucket only.
-3. Open the website endpoint in a browser.
-4. **Cleanup:** `aws s3 rb s3://<bucket> --force`
+### 6.1 Your first stack: budget alerts (`terraform/00-bootstrap`)
+**Goal:** Before anything that can cost money, create cost alarms in code. This is your first Terraform project.
+1. Create `terraform/00-bootstrap/` with:
+   - `versions.tf`: a `terraform` block that requires the `hashicorp/aws` provider `~> 6.0`, and a `provider "aws"` block with `region = var.region` and `default_tags` (`Project = "devops-lab"`, `ManagedBy = "terraform"`).
+   - `variables.tf`: `region` (default `us-east-1`) and `alert_email` (no default).
+   - `main.tf`: two `aws_budgets_budget` resources:
+     - **zero spend:** limit `0.01` USD monthly, email when ACTUAL > 100%.
+     - **monthly:** limit `5` USD, email at 80% ACTUAL and 100% FORECASTED.
+   - `terraform.tfvars` with your email (git-ignored).
+2. Run the core workflow and read every line of the plan:
+   ```bash
+   cd terraform/00-bootstrap
+   terraform init          # downloads the AWS provider into .terraform/
+   terraform fmt && terraform validate
+   terraform plan          # how many resources will be added?
+   terraform apply
+   ```
+3. Open **Billing → Budgets** in the console and see your two budgets. You did not click to create them.
+4. **Do not destroy this stack.** It protects you for the whole lab. You destroy it last (see 07, "Done when").
+
+**Questions:** What is in `.terraform/` and `.terraform.lock.hcl`? Open `terraform.tfstate`: what does Terraform remember, and why must it never be committed? What would `terraform apply` do if you ran it again right now?
+
+<details><summary>Hint</summary>
+
+Provider docs for `aws_budgets_budget`: https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/budgets_budget. Each alert is a `notification { ... }` block with `subscriber_email_addresses = [var.alert_email]`.
+</details>
 
 <details><summary>Solution</summary>
 
-```bash
-B=<yourname>-devops-lab-site; R=us-east-1
-aws s3 mb s3://$B --region $R
-echo '<h1>Hello from my DevOps lab</h1>' > index.html
-aws s3 cp index.html s3://$B/
-aws s3 website s3://$B --index-document index.html
-aws s3api put-public-access-block --bucket $B --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=false,RestrictPublicBuckets=false
-aws s3api put-bucket-policy --bucket $B --policy "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":\"*\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::$B/*\"}]}"
-echo "http://$B.s3-website-$R.amazonaws.com"
-# cleanup
-aws s3 rb s3://$B --force
-```
+`exercises/solutions/terraform/00-bootstrap/` (`versions.tf`, `variables.tf`, the two budgets in `main.tf`). The state bucket in the same file belongs to 6.4, so leave it out for now.
 </details>
 
-### 6.2 EC2: a Linux server in the cloud
-**Goal:** Launch, secure and connect to a server. This is where your Linux skills pay off.
-1. Create a key pair `lab-key` and save the `.pem` file (`chmod 400`).
-2. Create a security group allowing **SSH (22) only from your IP** (`curl -s https://checkip.amazonaws.com`) and HTTP (80) from anywhere.
-3. Launch **one `t3.micro`** (or `t2.micro` if your region shows that as Free Tier eligible) with the latest **Amazon Linux 2023** AMI.
-4. SSH in, install Docker, and run the `inventory-api` image (build it on the instance from your GitHub repo) on port 80.
-5. Open `http://<public-ip>/health`.
-6. **Cleanup:** terminate the instance, delete the security group and key pair. Check that no volumes or Elastic IPs remain.
+### 6.2 S3 static website (`terraform/01-s3-website`)
+**Goal:** Host a public web page on S3, built entirely in Terraform.
+1. New folder; copy your `versions.tf` and the `region` variable.
+2. Resources you need:
+   - `aws_s3_bucket` with `bucket_prefix = "devops-lab-site-"` (unique name) and `force_destroy = true`.
+   - `aws_s3_bucket_website_configuration` with `index.html` as the index document.
+   - `aws_s3_bucket_public_access_block` that allows a public **policy** but still blocks ACLs.
+   - `aws_s3_bucket_policy` that allows `s3:GetObject` on `<bucket-arn>/*` for everyone. Build the JSON with `data "aws_iam_policy_document"`.
+   - `aws_s3_object` for `index.html` (`content_type = "text/html"`). Use `templatefile()` so the headline comes from a variable `message`.
+   - An output `website_url`.
+3. `terraform apply`, then open the URL.
+4. Change `message` and run `plan`. Is it an update in place or a replacement? Apply and refresh the page.
+5. **Cleanup:** `terraform destroy`.
+
+**Questions:** Why does the bucket policy need `depends_on` the public access block? What happens on destroy without `force_destroy`?
 
 <details><summary>Solution</summary>
 
-```bash
-aws ec2 create-key-pair --key-name lab-key --query KeyMaterial --output text > lab-key.pem && chmod 400 lab-key.pem
-MYIP=$(curl -s https://checkip.amazonaws.com)
-SG=$(aws ec2 create-security-group --group-name lab-sg --description "lab" --query GroupId --output text)
-aws ec2 authorize-security-group-ingress --group-id $SG --protocol tcp --port 22 --cidr $MYIP/32
-aws ec2 authorize-security-group-ingress --group-id $SG --protocol tcp --port 80 --cidr 0.0.0.0/0
-AMI=$(aws ssm get-parameter --name /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64 --query Parameter.Value --output text)
-ID=$(aws ec2 run-instances --image-id $AMI --instance-type t3.micro --key-name lab-key --security-group-ids $SG \
-     --tag-specifications 'ResourceType=instance,Tags=[{Key=Project,Value=devops-lab}]' --query 'Instances[0].InstanceId' --output text)
-aws ec2 wait instance-running --instance-ids $ID
-IP=$(aws ec2 describe-instances --instance-ids $ID --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)
-ssh -i lab-key.pem ec2-user@$IP
-# on the instance:
-sudo dnf install -y docker git && sudo systemctl enable --now docker
-git clone https://github.com/<you>/devops-lab.git && cd devops-lab
-sudo docker build -t inventory-api app/ && sudo docker run -d -p 80:8000 --restart always inventory-api
-exit
-# cleanup
-aws ec2 terminate-instances --instance-ids $ID && aws ec2 wait instance-terminated --instance-ids $ID
-aws ec2 delete-security-group --group-id $SG
-aws ec2 delete-key-pair --key-name lab-key && rm lab-key.pem
-```
+`exercises/solutions/terraform/01-s3-website/`
 </details>
 
-### 6.3 IAM: least privilege
-1. Create an IAM **policy** that only allows `s3:PutObject` and `s3:ListBucket` on one bucket.
-2. Create a user `jenkins-deployer` with only that policy.
-3. Explain the difference between a user, a group, a role and a policy. Why do EC2 instances use **roles** instead of access keys?
+### 6.3 IAM least privilege (`terraform/02-iam`)
+**Goal:** A Jenkins user that can do exactly one thing: write build reports to one bucket.
+1. Create a private reports bucket (`bucket_prefix = "devops-lab-reports-"`, all public access blocked).
+2. Write a policy with `aws_iam_policy_document`: `s3:ListBucket` on the bucket ARN, `s3:PutObject` on `<bucket-arn>/*`. Nothing else.
+3. Create `aws_iam_policy`, a group `devops-lab-ci` with the policy attached, a user `jenkins-deployer` in that group, and an `aws_iam_access_key` for the user.
+4. Outputs: `reports_bucket`, `jenkins_access_key_id`, and `jenkins_secret_access_key` marked **`sensitive = true`**.
+5. Apply, then prove least privilege with the new key:
+   ```bash
+   export AWS_ACCESS_KEY_ID=$(terraform output -raw jenkins_access_key_id)
+   export AWS_SECRET_ACCESS_KEY=$(terraform output -raw jenkins_secret_access_key)
+   echo test > r.txt && aws s3 cp r.txt s3://$(terraform output -raw reports_bucket)/   # works
+   aws s3 ls                                   # AccessDenied: it can't list other buckets
+   aws ec2 describe-instances                  # UnauthorizedOperation
+   unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+   ```
+   New keys can take a few seconds to work. If the first command fails with `InvalidAccessKeyId`, wait 10 seconds and retry.
+6. **Keep this stack** until you finish 7.5 (IAM is free and the bucket holds a few KB). Destroy it after.
 
-### 6.4 CloudWatch
-1. Create an alarm on your EC2 instance: CPU > 70% for 5 minutes → email you via SNS.
-2. Generate load (`yes > /dev/null &` on the instance) and watch the alarm fire. Kill the process.
-3. **Cleanup:** delete the alarm and SNS topic (and the instance, if it is still running).
+**Questions:** Explain user vs group vs role vs policy. Why did we attach the policy to a group, not the user? Search `terraform.tfstate` for the secret key. What does that tell you about protecting state?
 
-### 6.5 Jenkins → AWS
-**Goal:** Your pipeline publishes something to AWS.
-1. Store the `jenkins-deployer` access key in Jenkins as an "AWS Credentials" item (install the **AWS Credentials** / **Pipeline: AWS Steps** plugin) or as two secret-text credentials.
-2. Add a stage that builds a small HTML build report (build number, git commit, test count) and uploads it to your S3 bucket with `aws s3 cp` (use the `amazon/aws-cli` image as the stage agent).
-3. *Stretch:* push the Docker image to **Amazon ECR** and run it on your EC2 instance. Watch costs: ECR storage is small but not always free; delete the repository after.
+<details><summary>Solution</summary>
+
+`exercises/solutions/terraform/02-iam/`
+</details>
+
+### 6.4 Remote state with locking
+**Goal:** Move state off your laptop so Jenkins (7.5) and teammates can use it, with locking so two applies never run at once.
+1. In `00-bootstrap`, add a state bucket: name `devops-lab-tfstate-<account-id>` (use `data "aws_caller_identity"`), **versioning on**, all public access blocked, and a lifecycle rule that expires old versions. Output its name. Apply.
+2. In `02-iam`, add a `backend.tf` with an `s3` backend: your bucket, `key = "02-iam/terraform.tfstate"`, `encrypt = true`, `use_lockfile = true`.
+3. Run `terraform init -migrate-state`, answer `yes`, then delete the local `terraform.tfstate*` files and check that `terraform plan` shows **no changes**.
+4. Look in the bucket: you will see the state file, and a `.tflock` file appears while a plan runs.
+
+**Questions:** Why can't the backend block use variables? Why does the bootstrap stack keep its own state locally (chicken and egg)? What does versioning give you if state gets corrupted?
+
+<details><summary>Solution</summary>
+
+State bucket: bottom of `exercises/solutions/terraform/00-bootstrap/main.tf`. Backend: `exercises/solutions/terraform/02-iam/backend.tf.example`. Use the same backend (with a different `key`) for `03-ec2-app` in exercise 07.
+</details>
 
 ### 🧹 End-of-day cleanup check
-Run `scripts/aws-cleanup-check.sh` from the lab folder. It lists running instances, unattached volumes, Elastic IPs, load balancers, NAT gateways and lab-tagged buckets in your region. **It only reports. It deletes nothing.**
+1. `terraform destroy` in every stack you used today, except `00-bootstrap` (and `02-iam` if you are still working on 07).
+2. Run `scripts/aws-cleanup-check.sh`. It lists running instances, volumes, Elastic IPs, load balancers, NAT gateways, buckets, and **every resource still tagged `Project=devops-lab`**. **It only reports. It deletes nothing.**
+
+Next: [07 · AWS with Terraform, part 2](07-terraform.md).

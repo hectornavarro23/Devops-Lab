@@ -1,0 +1,5 @@
+replicaCount: 3
+environment: prod
+resources:
+  requests:
+    cpu: 100m
