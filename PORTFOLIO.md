@@ -39,7 +39,7 @@ Label it honestly as a **"Projects"** entry (e.g. "DevOps CI/CD Lab, personal pr
 |---|---|---|
 | **AWS Certified Cloud Practitioner** | Entry-level, quick win, shows AWS basics | 2–4 weeks |
 | **AWS Certified Solutions Architect – Associate** | The most recognised AWS cert for DevOps/cloud roles | 1–3 months |
-| **HashiCorp Terraform Associate** | Matches exercise 07 | 2–4 weeks |
+| **HashiCorp Terraform Associate** | Matches exercises 06–07 | 2–4 weeks |
 | **Linux Foundation LFCS** or **CKA** | Linux admin / Kubernetes, hands-on exams | 1–3 months |
 
 Check current prices and exam versions on each vendor's website. They change.
