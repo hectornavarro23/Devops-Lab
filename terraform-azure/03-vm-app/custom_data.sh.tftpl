@@ -1,0 +1,10 @@
+#!/bin/bash
+set -eux
+export DEBIAN_FRONTEND=noninteractive
+apt-get -o DPkg::Lock::Timeout=300 update
+apt-get -o DPkg::Lock::Timeout=300 install -y docker.io git
+systemctl enable --now docker
+usermod -aG docker azureuser
+git clone ${repo_url} /opt/devops-lab
+docker build -t inventory-api /opt/devops-lab/app
+docker run -d --name inventory-api --restart always -p 80:8000 inventory-api
