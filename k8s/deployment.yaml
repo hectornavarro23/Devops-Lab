@@ -18,6 +18,9 @@ spec:
         - name: api
           image: inventory-api:1.0
           imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: inventory-api
           ports:
             - containerPort: 8000
           readinessProbe:
